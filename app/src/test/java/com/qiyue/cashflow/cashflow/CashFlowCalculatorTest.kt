@@ -14,6 +14,22 @@ class CashFlowCalculatorTest {
         PlannedTransactionEntity(name=name,type=type,amountCents=amount,accountName="A",toAccountName=to,
             startDateEpochDay=start.toEpochDay(),repeatRule=repeat,installmentRemaining=remaining)
 
+    @Test fun currentShortagePrecedesTodaysRecoveryAndLaterShortage() {
+        val result = calculator.forecast(listOf(account("A",-500)),listOf(
+            plan("到账",EntryType.INCOME,1000,today,RepeatRule.NONE),
+            plan("扣款",EntryType.EXPENSE,600,today.plusDays(1),RepeatRule.NONE)
+        ),emptyList(),emptyList(),today,2)
+        assertEquals(today,result.firstShortageDate)
+        assertEquals(-500L,result.lowestBalanceCents)
+        assertEquals(500L,result.days.first().balanceCents)
+        assertEquals(-100L,result.endBalanceCents)
+    }
+
+    @Test fun zeroIsNotAShortage() {
+        val result=calculator.forecast(listOf(account("A",0)),emptyList(),emptyList(),emptyList(),today,1)
+        assertNull(result.firstShortageDate)
+    }
+
     @Test fun monthlyQuarterlySemiannualYearlyClampToMonthEnd() {
         val monthly=plan("月",EntryType.EXPENSE,1,today,RepeatRule.MONTHLY)
         assertTrue(calculator.occursOn(monthly,LocalDate.of(2026,2,28)))

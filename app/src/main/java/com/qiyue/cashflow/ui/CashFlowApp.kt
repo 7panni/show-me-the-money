@@ -240,8 +240,6 @@ fun CashFlowApp(vm: CashFlowViewModel = viewModel()) {
         .groupBy { it.currencyCode }
         .mapValues { (_, accounts) -> accounts.sumOf { it.currentBalanceCents } }
         .toSortedMap()
-    val monthEnd = s.days.firstOrNull { it.date == LocalDate.now().withDayOfMonth(LocalDate.now().lengthOfMonth()) }?.balanceCents
-        ?: s.endBalanceCents
     LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding=PaddingValues(start=14.dp,end=14.dp,bottom=14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item {
             Card(
@@ -265,17 +263,17 @@ fun CashFlowApp(vm: CashFlowViewModel = viewModel()) {
         item { PageSectionHeader("余额走势") { PeriodSelector(state.horizonDays,vm::setHorizon) } }
         item {
             Card(Modifier.fillMaxWidth().border(1.dp,Line),shape=RoundedCornerShape(0.dp),colors=CardDefaults.cardColors(containerColor=Panel)) { Column(Modifier.padding(horizontal=7.dp,vertical=7.dp)) {
-                ForecastChart(s.days, Modifier.fillMaxWidth().height(212.dp))
+                ForecastChart(s.currentBalanceCents, s.days, Modifier.fillMaxWidth().height(212.dp))
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                     Text("点按曲线查看当天明细",color=Muted,fontSize=9.sp)
-                    Text("月底预计 ${money(monthEnd)}",color=Muted,fontSize=9.sp)
+                    Text("期末预计 ${money(s.endBalanceCents)}",color=Muted,fontSize=9.sp)
                 }
             }}
         }
         item { PageSectionHeader("预计余额") { Text("根据当前计划计算",color=Muted,fontSize=9.sp) } }
         item {
             ForecastMetricsGrid(
-                monthEnd=money(monthEnd),
+                periodEnd=money(s.endBalanceCents),
                 lowest="${money(s.lowestBalanceCents)}\n${s.lowestDate ?: "—"}",
                 highest="${money(s.highestBalanceCents)}\n${s.highestDate ?: "—"}",
                 budget=money(s.budgetRemainingCents),
@@ -284,6 +282,7 @@ fun CashFlowApp(vm: CashFlowViewModel = viewModel()) {
         }
         item { ShortageCard(
             s.firstShortageDate,
+            s.currentBalanceCents,
             s.days.firstOrNull{it.date==s.firstShortageDate}?.balanceCents,
             state.settings.showFinanceTips,
             state.settings.financeTipChangesDaily,
@@ -359,10 +358,10 @@ fun CashFlowApp(vm: CashFlowViewModel = viewModel()) {
     }
 }
 
-@Composable private fun ForecastMetricsGrid(monthEnd:String,lowest:String,highest:String,budget:String,warn:Boolean) {
+@Composable private fun ForecastMetricsGrid(periodEnd:String,lowest:String,highest:String,budget:String,warn:Boolean) {
     Column(Modifier.fillMaxWidth().background(Panel).border(1.dp,Line)) {
         Row(Modifier.fillMaxWidth()) {
-            ForecastMetricCell("月底",monthEnd,Modifier.weight(1f),false)
+            ForecastMetricCell("期末",periodEnd,Modifier.weight(1f),false)
             ForecastMetricCell("谷底",lowest,Modifier.weight(1f),warn)
         }
         Row(Modifier.fillMaxWidth()) {
@@ -389,7 +388,7 @@ private val shortageMessages = listOf(
     "留住现金，也是在留住选择。",
 )
 
-@Composable private fun ShortageCard(date:LocalDate?,balanceOnDate:Long?,showTip:Boolean,changesDaily:Boolean) {
+@Composable private fun ShortageCard(date:LocalDate?,current:Long,balanceOnDate:Long?,showTip:Boolean,changesDaily:Boolean) {
     val message=remember(date,changesDaily){date?.let{
         val seed=if(changesDaily)LocalDate.now().toEpochDay() else it.toEpochDay()
         shortageMessages[(seed.absoluteValue%shortageMessages.size).toInt()]
@@ -400,7 +399,7 @@ private val shortageMessages = listOf(
         colors=CardDefaults.cardColors(containerColor=if(date==null)SoftGreen else Color(0xFF91483E)),
     ) { Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
         if(date==null) {
-            Text("未来现金保持为正",fontWeight=FontWeight.Bold,fontSize=16.sp,color=Green)
+            Text("预测期内现金未出现负值",fontWeight=FontWeight.Bold,fontSize=16.sp,color=Green)
             if(showTip) Text(
                 "今天的从容，来自你为明天留出的余地。",
                 fontWeight=FontWeight.SemiBold,
@@ -410,8 +409,8 @@ private val shortageMessages = listOf(
             )
         }
         else {
-            Text("${monthDay(date)} 起现金预计为负",fontWeight=FontWeight.Bold,fontSize=16.sp,color=Color.White)
-            balanceOnDate?.let{Text("预计缺口 ${money(it.absoluteValue)}",color=Color(0xFFF0D1CB),fontSize=10.sp)}
+            Text(if(current<0)"当前现金已为负" else "${monthDay(date)} 现金预计为负",fontWeight=FontWeight.Bold,fontSize=16.sp,color=Color.White)
+            (if(current<0) current else balanceOnDate)?.let{Text((if(current<0)"当前缺口 " else "预计缺口 ") + money(it.absoluteValue),color=Color(0xFFF0D1CB),fontSize=10.sp)}
             if(showTip&&message!=null) Text(
                 message,
                 fontWeight=FontWeight.SemiBold,
@@ -424,11 +423,18 @@ private val shortageMessages = listOf(
     }}
 }
 
-@Composable private fun ForecastChart(days: List<CashFlowDay>, modifier: Modifier) {
+@Composable private fun ForecastChart(current: Long, forecast: List<CashFlowDay>, modifier: Modifier) {
+    val days = remember(current, forecast) {
+        if (forecast.isEmpty()) emptyList()
+        else listOf(CashFlowDay(forecast.first().date, current, 0L, emptyMap(), emptyList())) + forecast
+    }
     val values = days.map { it.balanceCents.toFloat() }
     var selectedIndex by remember(days) { mutableStateOf<Int?>(null) }
-    val min = values.minOrNull() ?: 0f
-    val max = values.maxOrNull() ?: 1f
+    val rawMin = values.minOrNull() ?: 0f
+    val rawMax = values.maxOrNull() ?: 0f
+    val padding = if (rawMin == rawMax) maxOf(100f, rawMin.absoluteValue * .05f) else 0f
+    val min = rawMin - padding
+    val max = rawMax + padding
     val yTicks = listOf(1f,.75f,.5f,.25f,0f).map { fraction -> min + (max-min)*fraction }
     val range = (max-min).coerceAtLeast(1f)
     Column(modifier, verticalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -497,12 +503,12 @@ private val shortageMessages = listOf(
             Row(Modifier.fillMaxWidth()) {
                 Spacer(Modifier.width(47.dp))
                 listOf(0,days.lastIndex/4,days.lastIndex/2,days.lastIndex*3/4,days.lastIndex).forEach { index ->
-                    Text(monthDay(days[index].date),Modifier.weight(1f),color=Color.Gray,style=MaterialTheme.typography.labelSmall,textAlign=TextAlign.Center,maxLines=1)
+                    Text(if(index==0)"现在" else monthDay(days[index].date),Modifier.weight(1f),color=Color.Gray,style=MaterialTheme.typography.labelSmall,textAlign=TextAlign.Center,maxLines=1)
                 }
             }
         }
         selectedIndex?.let { index -> Text(
-            "${days[index].date} · ${money(days[index].balanceCents)}",
+            "${if(index==0)"现在" else days[index].date} · ${money(days[index].balanceCents)}",
             Modifier.fillMaxWidth(),color=Green,fontWeight=FontWeight.SemiBold,fontSize=10.sp
         ) }
     }
@@ -786,12 +792,29 @@ private val shortageMessages = listOf(
         } }
         item { SettingsGroup("危险操作") { SettingActionRow("清空所有测试数据","需要再次确认",Red){confirmClear=true} } }
         item { SettingsGroup("关于") {
-            Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text("啥时候有钱 ${BuildConfig.VERSION_NAME}",fontSize=11.sp,fontWeight=FontWeight.Bold)
                 Text("该版本为简易版，仅供简单计算现金状况，暂未包含理财统计功能。如有存款、基金等投资，建议用“未来临时收支”功能替代。",color=Muted,fontSize=9.sp,lineHeight=14.sp)
-                Text("开发者：尚宸鸣 | 使用 Codex 协助开发",fontSize=9.sp)
-                Text("项目地址：github.com/7panni/show-me-the-money ›",Modifier.clickable{uriHandler.openUri("https://github.com/7panni/show-me-the-money")}.padding(vertical=5.dp),color=Green,fontSize=9.sp)
-                Text("Blog：7panni.com ›",Modifier.clickable{uriHandler.openUri("https://7panni.com")}.padding(vertical=5.dp),color=Green,fontSize=9.sp)
+                Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Text("开发者 / Developer",color=Muted,fontSize=9.sp)
+                    Text("尚宸鸣 · Vijjādassī Shang",fontSize=9.sp)
+                }
+                Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Text("开发协助 / Developed with",color=Muted,fontSize=9.sp)
+                    Text("Codex",fontSize=9.sp)
+                }
+                Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Text("博客 / Blog",color=Muted,fontSize=9.sp)
+                    Text("7panni.com",Modifier.clickable{uriHandler.openUri("https://7panni.com")}.padding(vertical=3.dp),color=Green,fontSize=9.sp)
+                }
+                Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Text("项目 / Project",color=Muted,fontSize=9.sp)
+                    Text("https://github.com/7panni/show-me-the-money",Modifier.clickable{uriHandler.openUri("https://github.com/7panni/show-me-the-money")}.padding(vertical=3.dp),color=Green,fontSize=9.sp)
+                }
+                Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Text("配套应用 / Companion app",color=Muted,fontSize=9.sp)
+                    Text("钱去哪了",Modifier.clickable{uriHandler.openUri("https://github.com/7panni/ledgerflow")}.padding(vertical=3.dp),color=Green,fontSize=9.sp)
+                }
                 Text("独立安装 · 数据仅保存在本机",color=Muted,fontSize=8.sp)
             }
         } }

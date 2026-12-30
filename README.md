@@ -4,14 +4,23 @@
 
 A simple and intuitive cash flow forecasting app for mobile. Maintain account balances, recurring items, budgets, and temporary adjustments to see how cash may change over time.
 
-当前为简易版，仅供简单计算现金状况，暂未包含理财统计功能。开发者：尚宸鸣，使用 OpenAI Codex 协助开发。
+当前为简易版，仅供简单计算现金状况，暂未包含理财统计功能。
+
+**开发者 / Developer**<br>
+[尚宸鸣 · Vijjādassī Shang](https://github.com/7panni)
+
+**开发协助 / Developed with**<br>
+Codex
+
+**博客 / Blog**<br>
+[7panni.com](https://7panni.com)
+
+**项目 / Project**<br>
+[github.com/7panni/show-me-the-money](https://github.com/7panni/show-me-the-money)
 
 后续计划在 2.0 以后逐步加入可选的存款、基金、贷款和财务知识模块。项目已预留模块化功能配置、Android/iPhone 共用预测核心及 iPhone 源码底座，但具体理财数据模型和计算器尚未实现。当前版本将进入相对稳定维护期，短期内以问题修复为主，不承诺频繁增加功能。
 
-项目地址：[github.com/7panni/show-me-the-money](https://github.com/7panni/show-me-the-money)
-
-## 配套应用
-
+**配套应用 / Companion app**<br>
 [钱去哪了（LedgerFlow）](https://github.com/7panni/ledgerflow) 将日常记账、分类统计、借贷管理与现金流预测放在一起，适合需要记录实际收支和查看未来计划的用户。本项目「啥时候有钱」保留为独立的轻量现金流预测应用，两者独立维护，不要求云同步。
 
 ## 实际界面
@@ -40,7 +49,7 @@ A simple and intuitive cash flow forecasting app for mobile. Maintain account ba
 - 每张账户卡可直接发起同币种转账，支持转账前余额确认和完成后撤销
 - 每周、每月、每季度、每半年、每年计划
 - 周期预算和未来临时收支
-- 30、90、365 天余额预测与可查看数值的走势图
+- 30、90、180、365 天余额预测，走势从当前余额开始，当前为负时直接显示缺口
 - 每月预算默认从 1 日开始，可在设置中改为 1—28 日
 - 现金风险提示语可关闭，或选择在风险期间保持不变、每天更换
 - JSON 完整备份与恢复
@@ -78,4 +87,4 @@ Apple 目标默认不初始化，以免 Android 构建下载 Apple 相关工具�
 
 ## 许可证
 
-本项目采用 [MIT License](LICENSE)。
+本项目自有代码采用 [MITNC-1.1](LICENSE)，第三方组件沿用各自许可。
